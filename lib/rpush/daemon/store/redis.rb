@@ -76,7 +76,8 @@ module Rpush
         end
 
         def mark_batch_retryable(notifications, deliver_after)
-          notifications.each { |n| mark_retryable(n, deliver_after) }
+          notifications.each { |n| mark_retryable(n, deliver_after, persist: false) }
+          mark_ids_retryable(notifications.map(&:id), deliver_after)
         end
 
         def mark_ids_retryable(ids, deliver_after)

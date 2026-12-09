@@ -17,12 +17,12 @@ describe 'Max retries' do
     notification.data = { message: 'test' }
   end
 
-  def retry_in_batch(retries)
+  def retry_in_batch(retries, deliver_after = Time.now + 1.minute)
     notification.retries = retries
     notification.save!
     fetched = Rpush::Daemon.store.deliverable_notifications(1).first
     batch = Rpush::Daemon::Batch.new([fetched])
-    batch.mark_retryable(fetched, Time.now + 1.minute)
+    batch.mark_retryable(fetched, deliver_after)
     batch.notification_processed
     notification.reload
   end
@@ -53,6 +53,17 @@ describe 'Max retries' do
     it 'persists the notification as retryable' do
       retry_in_batch(4)
       expect(notification.failed).to eq(false)
+    end
+
+    it 'persists the last retry once' do
+      retry_in_batch(4)
+      expect(notification.retries).to eq(5)
+    end
+
+    it 'persists when to deliver the last retry' do
+      deliver_after = Time.now + 1.minute
+      retry_in_batch(4, deliver_after)
+      expect(notification.deliver_after.to_i).to eq(deliver_after.to_i)
     end
 
     it 'persists the notification as no longer processing' do
