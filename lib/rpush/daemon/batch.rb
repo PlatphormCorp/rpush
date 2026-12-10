@@ -27,6 +27,10 @@ module Rpush
         @delivered.each(&blk)
       end
 
+      def max_retries_reached?(notification)
+        Rpush.config.max_retries && notification.retries >= Rpush.config.max_retries
+      end
+
       def mark_retryable(notification, deliver_after)
         return mark_failed(notification, nil, max_retries_description(notification)) if max_retries_reached?(notification)
 
@@ -44,7 +48,7 @@ module Rpush
         each_notification do |notification|
           next if notification.delivered || notification.failed
 
-          retryable_count += 1
+          retryable_count += 1 unless max_retries_reached?(notification)
           mark_retryable(notification, deliver_after)
         end
 
@@ -102,10 +106,6 @@ module Rpush
       end
 
       private
-
-      def max_retries_reached?(notification)
-        Rpush.config.max_retries && notification.retries >= Rpush.config.max_retries
-      end
 
       def max_retries_description(notification)
         "Notification failed to be delivered after #{notification.retries} retries (max: #{Rpush.config.max_retries})."

@@ -81,6 +81,22 @@ describe Rpush::Daemon::Batch do
       end
     end
 
+    context 'when one of the notifications has reached max_retries' do
+      let(:notification1) { double(:notification1, id: 1, delivered: false, failed: false, retries: 0) }
+      let(:notification2) { double(:notification2, id: 2, delivered: false, failed: false, retries: 5) }
+      let(:logger) { double(Rpush::Logger, warn: nil) }
+
+      before do
+        Rpush.config.max_retries = 5
+        allow(Rpush).to receive_messages(logger: logger)
+      end
+
+      it 'counts only the notifications that will be retried' do
+        expect(logger).to receive(:warn).with(/\AWill retry 1 of 2 notifications/)
+        batch.mark_all_retryable(time, error)
+      end
+    end
+
     context 'when one of the notifications failed' do
       let(:notification2) { double(:notification2, id: 2, delivered: false, failed: true) }
 
