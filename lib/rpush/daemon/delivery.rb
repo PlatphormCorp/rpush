@@ -8,7 +8,7 @@ module Rpush
         if notification.fail_after && notification.fail_after < Time.now
           @batch.mark_failed(notification, nil, "Notification failed to be delivered before #{notification.fail_after.strftime('%Y-%m-%d %H:%M:%S')}.")
         else
-          if error
+          if error && !@batch.max_retries_reached?(notification)
             log_warn("Will retry notification #{notification.id} after #{deliver_after.strftime('%Y-%m-%d %H:%M:%S')} due to error (#{error.class.name}, #{error.message})")
           end
           @batch.mark_retryable(notification, deliver_after)

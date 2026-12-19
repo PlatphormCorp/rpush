@@ -81,6 +81,22 @@ describe Rpush::Daemon::Batch do
       end
     end
 
+    context 'when one of the notifications has reached max_retries' do
+      let(:notification1) { double(:notification1, id: 1, delivered: false, failed: false, retries: 0) }
+      let(:notification2) { double(:notification2, id: 2, delivered: false, failed: false, retries: 5) }
+      let(:logger) { double(Rpush::Logger, warn: nil) }
+
+      before do
+        Rpush.config.max_retries = 5
+        allow(Rpush).to receive_messages(logger: logger)
+      end
+
+      it 'counts only the notifications that will be retried' do
+        expect(logger).to receive(:warn).with(/\AWill retry 1 of 2 notifications/)
+        batch.mark_all_retryable(time, error)
+      end
+    end
+
     context 'when one of the notifications failed' do
       let(:notification2) { double(:notification2, id: 2, delivered: false, failed: true) }
 
@@ -132,6 +148,50 @@ describe Rpush::Daemon::Batch do
     it 'defers persisting' do
       batch.mark_retryable(notification1, time)
       expect(batch.retryable).to eq(time => [notification1])
+    end
+
+    context 'when max_retries is configured' do
+      let(:description) { 'Notification failed to be delivered after 5 retries (max: 5).' }
+
+      before { Rpush.config.max_retries = 5 }
+
+      context 'when the notification has retries left' do
+        let(:notification1) { double(:notification1, id: 1, delivered: false, failed: false, retries: 4) }
+
+        it 'marks the notification as retryable without persisting' do
+          expect(store).to receive(:mark_retryable).with(notification1, time, persist: false)
+          batch.mark_retryable(notification1, time)
+        end
+
+        it 'defers persisting' do
+          batch.mark_retryable(notification1, time)
+          expect(batch.retryable).to eq(time => [notification1])
+        end
+      end
+
+      context 'when the notification has reached max_retries' do
+        let(:notification1) { double(:notification1, id: 1, delivered: false, failed: false, retries: 5) }
+
+        it 'marks the notification as failed without persisting' do
+          expect(store).to receive(:mark_failed).with(notification1, nil, description, time, persist: false)
+          batch.mark_retryable(notification1, time)
+        end
+
+        it 'does not mark the notification as retryable' do
+          expect(store).not_to receive(:mark_retryable)
+          batch.mark_retryable(notification1, time)
+        end
+
+        it 'defers persisting the failure' do
+          batch.mark_retryable(notification1, time)
+          expect(batch.failed).to eq([nil, description] => [notification1])
+        end
+
+        it 'does not defer a retry' do
+          batch.mark_retryable(notification1, time)
+          expect(batch.retryable).to eq({})
+        end
+      end
     end
   end
 
@@ -211,6 +271,34 @@ describe Rpush::Daemon::Batch do
         expect(batch).to receive(:reflect).with(:notification_will_retry, notification1)
         expect(batch).to receive(:reflect).with(:notification_will_retry, notification2)
         complete
+      end
+
+      context 'when a notification has reached max_retries' do
+        let(:notification1) { double(:notification1, id: 1, delivered: false, failed: false, retries: 5) }
+        let(:notification2) { double(:notification2, id: 2, delivered: false, failed: false, retries: 0) }
+        let(:description) { 'Notification failed to be delivered after 5 retries (max: 5).' }
+
+        before { Rpush.config.max_retries = 5 }
+
+        it 'marks it as failed in the batch' do
+          expect(store).to receive(:mark_batch_failed).with([notification1], nil, description)
+          complete
+        end
+
+        it 'marks only the others as retryable' do
+          expect(store).to receive(:mark_batch_retryable).with([notification2], time)
+          complete
+        end
+
+        it 'reflects the notification failed' do
+          expect(batch).to receive(:reflect).with(:notification_failed, notification1)
+          complete
+        end
+
+        it 'does not reflect the notification will be retried' do
+          expect(batch).not_to receive(:reflect).with(:notification_will_retry, notification1)
+          complete
+        end
       end
     end
   end

@@ -32,6 +32,28 @@ describe Rpush::Daemon::Delivery do
       notification.fail_after = Time.now + 1.hour
       delivery.mark_retryable(notification, Time.now + 1.hour)
     end
+
+    context 'with an error' do
+      let(:error) { StandardError.new('Exception') }
+      let(:logger) { double(Rpush::Logger, warn: nil) }
+
+      before do
+        allow(Rpush).to receive_messages(logger: logger)
+        allow(batch).to receive(:mark_retryable)
+      end
+
+      it 'logs the retry when the notification has retries left' do
+        allow(batch).to receive(:max_retries_reached?).with(notification).and_return(false)
+        expect(logger).to receive(:warn).with(/Will retry notification/)
+        delivery.mark_retryable(notification, Time.now + 1.hour, error)
+      end
+
+      it 'does not log a retry when the notification has reached max_retries' do
+        allow(batch).to receive(:max_retries_reached?).with(notification).and_return(true)
+        expect(logger).not_to receive(:warn)
+        delivery.mark_retryable(notification, Time.now + 1.hour, error)
+      end
+    end
   end
 
   describe 'mark_batch_delivered' do

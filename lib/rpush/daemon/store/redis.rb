@@ -59,13 +59,6 @@ module Rpush
 
         def mark_retryable(notification, deliver_after, opts = {})
           opts = DEFAULT_MARK_OPTIONS.dup.merge(opts)
-
-          # Check if max_retries is configured and if notification has exceeded it
-          if Rpush.config.max_retries && notification.retries >= Rpush.config.max_retries
-            mark_failed(notification, nil, "Notification failed to be delivered after #{notification.retries} retries (max: #{Rpush.config.max_retries}).", Time.now, opts)
-            return
-          end
-
           notification.delivered = false
           notification.delivered_at = nil
           notification.failed = false
@@ -83,7 +76,8 @@ module Rpush
         end
 
         def mark_batch_retryable(notifications, deliver_after)
-          notifications.each { |n| mark_retryable(n, deliver_after) }
+          notifications.each { |n| mark_retryable(n, deliver_after, persist: false) }
+          mark_ids_retryable(notifications.map(&:id), deliver_after)
         end
 
         def mark_ids_retryable(ids, deliver_after)
